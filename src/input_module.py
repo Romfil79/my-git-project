@@ -1,5 +1,5 @@
 import json
-import os
+
 
 def get_matrix_from_user(rows, cols):
     """Ввод матрицы вручную."""
@@ -18,9 +18,10 @@ def get_matrix_from_user(rows, cols):
                 print("Ошибка: вводите только числа.")
     return matrix
 
+
 def save_matrix_to_json(matrix, filename="src/matrix_data.json"):
     """Сохранение матрицы в JSON-файл."""
     data = {"matrix": matrix}
-    with open(filename, 'w', encoding='utf-8') as f:
+    with open(filename, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=4)
     print(f"Матрица сохранена в файл {filename}")

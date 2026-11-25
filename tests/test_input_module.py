@@ -1,21 +1,26 @@
-import pytest
 import json
 import os
-from src.input_module import save_matrix_to_json
+from unittest.mock import patch
+from src.input_module import save_matrix_to_json, get_matrix_from_user
+
 
 class TestSaveMatrixToJson:
     def test_save_and_read_json(self, tmp_path):
-        # Создаем временный файл для теста (чтобы не засорять проект)
         test_file = tmp_path / "test_matrix.json"
         matrix = [[1.0, 2.0], [3.0, 4.0]]
-        
-        # Вызываем вашу функцию
+
         save_matrix_to_json(matrix, str(test_file))
-        
-        # Проверяем, что файл создался и данные в нем верные
+
         assert os.path.exists(test_file)
-        
-        with open(test_file, 'r', encoding='utf-8') as f:
+
+        with open(test_file, "r", encoding="utf-8") as f:
             data = json.load(f)
-            
+
         assert data == {"matrix": matrix}
+
+
+def test_get_matrix_from_user_mocked():
+    # Имитируем ввод пользователя
+    with patch("builtins.input", side_effect=["1 2", "3 4"]):
+        result = get_matrix_from_user(2, 2)
+        assert result == [[1.0, 2.0], [3.0, 4.0]]

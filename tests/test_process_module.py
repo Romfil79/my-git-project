@@ -1,7 +1,7 @@
 import pytest
 import json
-import os
 from src.process_module import transpose_matrix, load_matrix_from_json
+
 
 class TestTransposeMatrix:
     def test_transpose_square(self):
@@ -30,10 +30,10 @@ class TestLoadMatrixFromJson:
         # Создаем временный файл с правильным JSON
         test_file = tmp_path / "valid_matrix.json"
         test_data = {"matrix": [[1, 2], [3, 4]]}
-        
-        with open(test_file, 'w', encoding='utf-8') as f:
+
+        with open(test_file, "w", encoding="utf-8") as f:
             json.dump(test_data, f)
-            
+
         result = load_matrix_from_json(str(test_file))
         assert result == [[1, 2], [3, 4]]
 
