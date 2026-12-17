@@ -1,4 +1,4 @@
-# crm_mock_server.py – Локальный эмулятор REST API CRM
+# src/crm_mock_server.py – Локальный эмулятор REST API CRM
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 
@@ -22,21 +22,37 @@ class MockCRMHandler(BaseHTTPRequestHandler):
         method = self.path.strip('/').split('/')[-1].replace('.json', '')
         fields = payload.get('fields', payload)
 
+        # --- Метод: поиск контакта (проверка дубликатов) ---
+        if method == 'crm.contact.list':
+            phone_filter = fields.get('PHONE', '')
+            found = [c for c in CRM_DB['contacts']
+                     if any(phone_filter in p.get('VALUE', '')
+                            for p in c.get('PHONE', []))]
+            print(f'[CRM] Поиск контакта по телефону "{phone_filter}": найдено {len(found)}')
+            self._send_json({'result': found})
+            return
+
+        # --- Метод: создание контакта ---
         if method == 'crm.contact.add':
             new_id = len(CRM_DB['contacts']) + 1
             record = {'ID': new_id, **fields}
             CRM_DB['contacts'].append(record)
             print(f'[CRM] Создан контакт ID={new_id}: {record}')
             self._send_json({'result': new_id})
-        elif method == 'crm.deal.add':
+            return
+
+        # --- Метод: создание сделки ---
+        if method == 'crm.deal.add':
             new_id = len(CRM_DB['deals']) + 1
             record = {'ID': new_id, **fields}
             CRM_DB['deals'].append(record)
             print(f'[CRM] Создана сделка ID={new_id}: {record}')
             self._send_json({'result': new_id})
-        else:
-            print(f'[CRM] Вызван метод {method}: {fields}')
-            self._send_json({'result': 1, 'method': method})
+            return
+
+        # --- Прочие методы ---
+        print(f'[CRM] Вызван метод {method}: {fields}')
+        self._send_json({'result': 1, 'method': method})
 
 
 if __name__ == '__main__':

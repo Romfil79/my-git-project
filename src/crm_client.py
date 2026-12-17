@@ -1,9 +1,10 @@
-# crm_client.py – Модуль интеграции с CRM (Вариант 1: Обработка матриц, Битрикс24, REST API)
+# src/crm_client.py – Модуль интеграции с CRM 
 import json
 import logging
+import os
 import requests
 
-# Настройка логирования (пригодится и для Уровня 2)
+# Настройка логирования
 logging.basicConfig(
     filename='crm_sync.log',
     level=logging.INFO,
@@ -18,8 +19,20 @@ def load_config(path: str = 'config.json') -> dict:
         return json.load(f)
 
 
-def call_crm_method(webhook_url: str, method: str, payload: dict,
-                    timeout: int = 10) -> dict | None:
+def load_orders_from_json(path: str) -> list[dict]:
+    """Читает данные заказов (матриц) из JSON-файла ЛР №5."""
+    if not os.path.exists(path):
+        logging.error(f'Файл данных не найден: {path}')
+        return []
+    with open(path, 'r', encoding='utf-8') as f:
+        data = json.load(f)
+    # Ожидаем список словарей или словарь с ключом 'orders'
+    if isinstance(data, dict) and 'orders' in data:
+        return data['orders']
+    return data if isinstance(data, list) else []
+
+
+def call_crm_method(webhook_url: str, method: str, payload: dict, timeout: int = 10) -> dict | None:
     """Отправляет POST-запрос к методу REST API CRM с обработкой ошибок."""
     url = f"{webhook_url.rstrip('/')}/{method}.json"
     try:
@@ -34,10 +47,18 @@ def call_crm_method(webhook_url: str, method: str, payload: dict,
         return None
 
 
-def create_contact_and_deal(webhook_url: str, client: dict, order: dict,
-                            timeout: int = 10):
-    """Операция 1: создание контакта. Операция 2: создание сделки с параметрами матрицы."""
-    # 1. Контакт
+def find_or_create_contact(webhook_url: str, client: dict, timeout: int) -> int | None:
+    """Ищет контакт по телефону. Если не найден — создаёт новый."""
+    # 1. Поиск по телефону (защита от дубликатов)
+    search_payload = {"fields": {"PHONE": client["phone"]}}
+    search_res = call_crm_method(webhook_url, "crm.contact.list", search_payload, timeout)
+    if search_res and search_res.get("result"):
+        existing_id = search_res["result"][0]["ID"]
+        logging.info(f"Контакт с телефоном {client['phone']} уже существует (ID={existing_id})")
+        print(f"Найден существующий контакт ID={existing_id} (дубликат не создаётся)")
+        return existing_id
+
+    # 2. Создание нового контакта
     contact_data = {
         "fields": {
             "NAME": client["name"],
@@ -47,26 +68,26 @@ def create_contact_and_deal(webhook_url: str, client: dict, order: dict,
     }
     contact_res = call_crm_method(webhook_url, "crm.contact.add", contact_data, timeout)
     if not contact_res:
-        return
+        return None
     contact_id = contact_res.get("result")
     print(f"Контакт создан в CRM. ID контакта: {contact_id}")
+    return contact_id
 
-    # 2. Сделка — в заголовке и полях передаём расчётные параметры матрицы
-    deal_title = (
-        f"Заказ №{order['id']}: матрица {order['rows']}x{order['cols']}, "
-        f"метод: {order['method']}"
-    )
+
+def create_deal(webhook_url: str, contact_id: int, order: dict, timeout: int):
+    """Создаёт сделку с параметрами матрицы и привязкой к контакту."""
+    deal_title = f"Заказ №{order.get('id', '?')}: матрица {order.get('rows', '?')}x{order.get('cols', '?')}"
     deal_data = {
         "fields": {
             "TITLE": deal_title,
-            "OPPORTUNITY": order["amount"],
+            "OPPORTUNITY": order.get('amount', 0),
             "CURRENCY_ID": "RUB",
             "CONTACT_ID": contact_id,
             "COMMENTS": (
-                f"Тип элементов: {order['element_type']}; "
-                f"плотность: {order['density']}; "
-                f"цель: {order['purpose']}; "
-                f"рекомендация ЭС: {order['method']}"
+                f"Тип элементов: {order.get('element_type', 'float')}; "
+                f"плотность: {order.get('density', 1.0)}; "
+                f"цель: {order.get('purpose', 'analyze')}; "
+                f"метод: {order.get('method', 'не определён')}"
             )
         }
     }
@@ -80,16 +101,24 @@ if __name__ == '__main__':
     CRM_URL = cfg['crm_webhook_url']
     TIMEOUT = cfg.get('timeout_seconds', 10)
 
-    # Пример данных клиента и заказа (параметры матрицы — из предметной области Варианта 1)
-    sample_client = {'name': 'Иван', 'last_name': 'Петров', 'phone': '+79001234567'}
-    sample_order = {
-        'id': 105,
-        'rows': 5, 'cols': 5,
-        'element_type': 'float',
-        'density': 0.9,
-        'purpose': 'solve',
-        'method': 'Метод Гаусса / LU-разложение',
-        'amount': 55000
-    }
+    data_path = os.path.join(os.path.dirname(__file__), 'matrix_data.json')
+    orders = load_orders_from_json(data_path)
 
-    create_contact_and_deal(CRM_URL, sample_client, sample_order, TIMEOUT)
+    if not orders:
+        # fallback, если JSON пустой
+        orders = [{
+            'id': 105, 'rows': 5, 'cols': 5,
+            'element_type': 'float', 'density': 0.9,
+            'purpose': 'solve', 'method': 'Метод Гаусса / LU-разложение',
+            'amount': 55000,
+            'client': {'name': 'Иван', 'last_name': 'Петров', 'phone': '+79001234567'}
+        }]
+
+    print(f'Загружено заказов из matrix_data.json: {len(orders)}')
+    for order in orders:
+        client = order.get('client', {
+            'name': 'Иван', 'last_name': 'Петров', 'phone': '+79001234567'
+        })
+        contact_id = find_or_create_contact(CRM_URL, client, TIMEOUT)
+        if contact_id:
+            create_deal(CRM_URL, contact_id, order, TIMEOUT)
