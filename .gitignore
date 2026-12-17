@@ -10,3 +10,6 @@ dist/
 .env
 venv/
 __pycache__/
+# Конфигурация интеграции с CRM 
+config.json
+crm_sync.log
